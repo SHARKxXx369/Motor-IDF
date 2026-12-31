@@ -31,6 +31,7 @@ GCC_RE = re.compile(r"^(.+?):(\d+):(?:(\d+):)?\s*(fatal error|error|warning):\s*
 UNDEF_RE = re.compile(r"(undefined reference to .+)$")
 CMAKE_RE = re.compile(r"^\s*CMake (Error|Warning|Deprecation Warning)(?: \(dev\))?"
                       r"(?: at (.+?):(\d+))?(?: \(.*\))?:\s*(.*)$")
+CMAKE_WRAP_RE = re.compile(r"^\s*CMake (?:Error|(?:Deprecation )?Warning)(?: \(dev\))? at .+:\d+$")
 STACK_RE = re.compile(r"^\s+(\S.*?):(\d+) \(.+\)$")
 COMPONENT_CMAKE_RE = re.compile(r"(?:main|components/[^/]+)/CMakeLists\.txt")
 PROGRESS_RE = re.compile(r"^\[(\d+)/(\d+)\]")
@@ -90,7 +91,7 @@ class Job:
         self.truncated = False
         self.problems = []
         self.seen = set()
-        self.cmake = None
+        self.cmake = self.cmake_head = None
         self.progress = None
         self.size = None
         self.hint = None
@@ -123,6 +124,12 @@ class Job:
                               "severity": severity, "message": message})
 
     def parse(self, line, root):
+        # CMake parte el encabezado cuando la ruta es larga: "(comando):" cae en la linea siguiente.
+        if self.cmake_head:
+            line, self.cmake_head = f"{self.cmake_head} {line.strip()}", None
+        elif CMAKE_WRAP_RE.match(line):
+            self.cmake_head = line
+            return
         m = CMAKE_RE.match(line)
         if m:
             self.start_cmake(m, line, root)

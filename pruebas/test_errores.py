@@ -19,7 +19,8 @@ CMake Error at {IDF}/component.cmake:231 (message):
 
 
 
-  CMake Error at {IDF}/project.cmake:12 (define_property):
+  CMake Error at /usr/share/cmake-3.31/Modules/ExternalProject.cmake:1299
+  (define_property):
 
     define_property command is not scriptable
 
