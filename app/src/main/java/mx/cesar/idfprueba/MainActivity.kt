@@ -2,6 +2,7 @@ package mx.cesar.idfprueba
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -54,9 +55,22 @@ class MainActivity : Activity() {
             getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText("registro", "${Build.MODEL} API ${Build.VERSION.SDK_INT}\n${Engine.log()}"))
         }
+        button("Licencias") { showLicenses() }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
+    private fun showLicenses() {
+        // AVISOS.txt primero; después el texto de cada licencia.
+        val names = assets.list("licencias").orEmpty().sortedBy { if (it == "AVISOS.txt") "" else it }
+        val text = names.joinToString("\n\n") { name ->
+            "===== $name =====\n" + assets.open("licencias/$name").bufferedReader().use { it.readText() }
+        }
+        val view = TextView(this).apply { this.text = text; textSize = 11f; setPadding(48, 24, 48, 24); setTextIsSelectable(true) }
+        AlertDialog.Builder(this).setTitle("Licencias")
+            .setView(ScrollView(this).apply { addView(view) })
+            .setPositiveButton("Cerrar", null).show()
     }
 
     private fun start(action: String?) {

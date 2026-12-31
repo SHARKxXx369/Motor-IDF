@@ -2,6 +2,9 @@
 build/
 app/src/main/jniLibs/
 app/src/main/assets/rootfs.properties
+app/src/main/assets/licencias/
+__pycache__/
+fuentes-*.tar.gz
 rootfs/
 rootfs.tar.gz
 tc.tar.xz

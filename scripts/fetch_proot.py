@@ -2,6 +2,8 @@
 """Toma proot (y sus .so) de los paquetes oficiales de Termux y los deja como jniLibs."""
 import hashlib, io, os, shutil, subprocess, sys, tempfile, urllib.request
 
+import fuentes
+
 REPO = "https://packages.termux.dev/apt/termux-main"
 PKGS = ["proot", "libtalloc", "libandroid-shmem"]
 USR = "data/data/com.termux/files/usr"
@@ -50,6 +52,8 @@ def main(out):
         missing = [n for n in needed if n not in system and not os.path.exists(os.path.join(out, n))]
         if missing:
             sys.exit(f"{f}: faltan {missing}")
+    # Licencias dentro del APK y código fuente de esas mismas versiones.
+    fuentes.main({n: meta[n]["Version"] for n in PKGS}, os.path.join(out, "..", "..", "assets"))
 
 
 main(sys.argv[1])
