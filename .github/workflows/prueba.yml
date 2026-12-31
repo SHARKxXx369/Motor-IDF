@@ -2,19 +2,37 @@ name: APK de prueba
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'scripts/**', '*.gradle.kts', '.github/workflows/prueba.yml']
+    paths: ['app/**', 'scripts/**', 'imagen/**', '*.gradle.kts', '.github/workflows/prueba.yml']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency: apk-prueba
+env:
+  TAG: fase1
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      TAG: prueba1
+  entorno:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Imagen (Debian + ESP-IDF)
+        run: scripts/build_rootfs.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: entorno
+          compression-level: 0
+          retention-days: 3
+          path: |
+            rootfs.tar.gz
+            app/src/main/assets/rootfs.properties
+  apk:
+    needs: entorno
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: entorno }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
@@ -25,13 +43,11 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y patchelf
       - name: proot
         run: python3 scripts/fetch_proot.py app/src/main/jniLibs/arm64-v8a
-      - name: Entorno (Debian + compilador)
-        run: scripts/build_rootfs.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
       - name: APK
         run: gradle :app:assembleDebug --no-daemon
       - name: Publicar
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk idf-prueba.apk
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Prueba mínima" --notes "APK y entorno de la prueba. proot: https://github.com/termux/proot (GPL-2.0). Paquetes: https://github.com/termux/termux-packages. Toolchain: https://github.com/espressif/crosstool-NG."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Fase 1: ESP-IDF completo" --notes "APK y entorno. proot: https://github.com/termux/proot (GPL-2.0). Paquetes: https://github.com/termux/termux-packages. ESP-IDF: https://github.com/espressif/esp-idf."
           gh release upload "$TAG" idf-prueba.apk rootfs.tar.gz --clobber
