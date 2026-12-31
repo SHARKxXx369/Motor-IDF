@@ -1,0 +1,39 @@
+# Abre la app en las proporciones de pantalla comunes y guarda las imágenes en la rama "capturas".
+name: Capturas
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/capturas.yml']
+  workflow_dispatch:
+    inputs:
+      rama: { default: unificada }
+permissions:
+  contents: write
+jobs:
+  capturas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: SHARKxXx369/ESP-IDF-Mobile, ref: "${{ inputs.rama || 'unificada' }}", persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.3.1' }
+      - name: Renderizar
+        env: { SCREENSHOTS_DIR: '${{ github.workspace }}/capturas' }
+        run: |
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -dname CN=prueba
+          gradle :app:testDebugUnitTest --tests '*ScreenRatiosTest*' --no-daemon --no-configuration-cache || {
+            python3 -c "
+          import glob,re
+          for f in glob.glob('app/build/test-results/**/*.xml',recursive=True):
+              for m in re.findall(r'<failure message=\"(.{0,1500})',open(f).read(),re.S): print('FALLO',m)
+          "; exit 1; }
+      - name: Guardar en la rama capturas
+        if: always()
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          cd capturas && ls && git init -qb capturas && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Capturas"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" capturas
