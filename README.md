@@ -7,12 +7,13 @@ Compila y flashea proyectos ESP-IDF desde Android, sin laptop y sin Termux. Son 
 | IDF Motor | Instala ESP-IDF 6.1.1 (ESP32-S3) y compila en el propio dispositivo | [idf-motor.apk](https://github.com/SHARKxXx369/idf-entorno/releases/download/fase1/idf-motor.apk) |
 | IDF Studio Prueba | Editor, monitor serie y flasheo ([código](https://github.com/SHARKxXx369/ESP-IDF-Mobile)) | [idf-studio-prueba.apk](https://github.com/SHARKxXx369/idf-entorno/releases/download/fase1/idf-studio-prueba.apk) |
 
-## En pruebas: una sola app
+## Una sola app (recomendada)
 
 [esp-idf-mobile.apk](https://github.com/SHARKxXx369/idf-entorno/releases/download/fase1/esp-idf-mobile.apk)
 trae el editor y el motor juntos, sin código de emparejamiento (rama `unificada` de ESP-IDF-Mobile,
 publicada por `unica.yml`). Toca la barra «Build server off» → **Instalar y encender**. Apaga antes
-IDF Motor: ambos usan el puerto 8765. Todavía sin probar en un dispositivo.
+IDF Motor: ambos usan el puerto 8765. Probada en un Galaxy S25 Ultra con un
+ESP32-S3 por CP2102: instalación, compilación, flasheo y Monitor.
 
 ## Uso (dos apps)
 
