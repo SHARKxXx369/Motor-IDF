@@ -1,5 +1,7 @@
 # idf-entorno
 
+IDF Motor: https://github.com/SHARKxXx369/idf-entorno/releases/download/fase1/idf-motor.apk
+
 Entorno de compilación ESP-IDF que la app instala sola, sin Termux.
 
 ## Fase 0 (superada): prueba mínima

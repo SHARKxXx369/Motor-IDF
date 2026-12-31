@@ -1,0 +1,28 @@
+name: Prueba del servidor
+on:
+  push:
+    branches: [main]
+    paths: ['pruebas/**', '.github/workflows/servidor.yml']
+  workflow_dispatch:
+jobs:
+  servidor:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rootfs publicado
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download fase1 -p rootfs.tar.gz
+          mkdir rootfs && sudo tar -xzf rootfs.tar.gz -C rootfs
+      - name: Emparejar y compilar
+        run: |
+          sudo mkdir -p rootfs/dev rootfs/proc
+          sudo mount --rbind /dev rootfs/dev
+          sudo mount -t proc proc rootfs/proc
+          sudo cat rootfs/root/esp/esp-idf/examples/get-started/hello_world/CMakeLists.txt >/dev/null
+          sudo cp -r rootfs/root/esp/esp-idf/examples/get-started/hello_world proyecto
+          sudo chmod -R a+rX proyecto
+          : > servidor.log
+          sudo chroot rootfs /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin python3 -u /opt/idf-server/idf_build_server.py > servidor.log 2>&1 &
+          python3 pruebas/servidor.py servidor.log proyecto || { cat servidor.log; exit 1; }

@@ -11,8 +11,8 @@ android {
         minSdk = 29
         // >= 29 a propósito: así aplica la restricción W^X que queremos probar.
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "1.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     // proot debe quedar como archivo real en nativeLibraryDir para poder ejecutarlo.
