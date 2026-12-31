@@ -26,7 +26,7 @@ jobs:
         env: { TEMPLATES_DIR: '${{ github.workspace }}/plantillas' }
         run: |
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -dname CN=prueba
-          gradle :app:testDebugUnitTest --no-daemon --no-configuration-cache
+          gradle :app:testDebugUnitTest --rerun --no-daemon --no-configuration-cache
       - uses: actions/upload-artifact@v4
         with: { name: plantillas, path: plantillas, retention-days: 3 }
       - name: Identidad propia
