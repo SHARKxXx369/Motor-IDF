@@ -13,7 +13,7 @@ echo "nameserver 1.1.1.1" | sudo tee rootfs/etc/resolv.conf >/dev/null
 sudo python3 -I scripts/dedupe.py rootfs
 
 echo "--- Qué pesa (MB) ---"
-sudo du -xsm rootfs/usr rootfs/root/esp/esp-idf rootfs/root/.espressif/tools/* rootfs/root/.espressif/python_env
+sudo bash -c 'du -xsm rootfs/usr rootfs/root/esp/esp-idf rootfs/root/.espressif/tools/* rootfs/root/.espressif/python_env'
 sudo du -xm --max-depth=1 rootfs/root/esp/esp-idf/components | sort -rn | head -12
 
 # Prueba final sobre el árbol ya recortado, sin red: si algo se rompió, falla aquí.
