@@ -51,6 +51,9 @@ import subprocess
 for n, x in (("hello", st), ("otro_proyecto", s2)):
     print(n, "|", [l for l in x["log"].splitlines() if "ccache" in l.lower()][:3], re.findall(r"\[\d+/(\d+)\]", x["log"])[-1:])
 print(subprocess.run("sudo chroot rootfs /usr/bin/env CCACHE_DIR=/root/.ccache CCACHE_LOGFILE=/dev/null ccache -s -v; sudo grep -h -m3 'ccache' rootfs/root/.idf-mobile/projects/*/build/build.ninja rootfs/root/.idf-mobile/projects/*/build/CMakeFiles/rules.ninja", shell=True, capture_output=True, text=True).stdout)
+for n in ("hello", "otro_proyecto"):
+    r = subprocess.run(f"sudo grep -m1 -A6 '^build esp-idf/log/.*log_write.c.obj:\\|^build esp-idf/log/.*\\.c.obj:' rootfs/root/.idf-mobile/projects/{n}/build/build.ninja; sudo sh -c 'cat rootfs/root/.idf-mobile/projects/{n}/build/toolchain/cflags 2>/dev/null'", shell=True, capture_output=True, text=True).stdout
+    print("FLAGS", n, r[:3000])
 print("ccache: primer proyecto", st["elapsed_s"], "s; segundo proyecto distinto", s2["elapsed_s"], "s")
 job, st = build("\nvoid rota(void) { esto_no_existe(); }\n")
 assert st["status"] != "success" and st["errors"] and st["errors"][0]["line"], st
