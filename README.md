@@ -1,17 +1,37 @@
 # idf-entorno
 
-IDF Motor: https://github.com/SHARKxXx369/idf-entorno/releases/download/fase1/idf-motor.apk
+Compila y flashea proyectos ESP-IDF desde Android, sin laptop y sin Termux. Son dos apps:
 
-Entorno de compilación ESP-IDF que la app instala sola, sin Termux.
+| App | Qué hace | Descarga |
+|---|---|---|
+| IDF Motor | Instala ESP-IDF 6.1.1 (ESP32-S3) y compila en el propio dispositivo | [idf-motor.apk](https://github.com/SHARKxXx369/idf-entorno/releases/download/fase1/idf-motor.apk) |
+| IDF Studio Prueba | Editor, monitor serie y flasheo ([código](https://github.com/SHARKxXx369/ESP-IDF-Mobile)) | [idf-studio-prueba.apk](https://github.com/SHARKxXx369/idf-entorno/releases/download/fase1/idf-studio-prueba.apk) |
 
-## Fase 0 (superada): prueba mínima
+## Uso
 
-Comprueba que una app (targetSdk 35) puede ejecutar el compilador Xtensa descargado,
-usando `proot` incluido en el APK, y que Android no mata una carga de 4 compilaciones paralelas.
+1. Instala los dos APK.
+2. En IDF Motor instala el entorno (descarga de unos 415 MB, una sola vez) y enciende el motor.
+3. En IDF Studio empareja con el código de 6 dígitos que muestra el motor.
+4. Crea un proyecto, conecta la placa por USB y toca **Run**.
 
-APK: https://github.com/SHARKxXx369/idf-entorno/releases/download/fase1/idf-prueba.apk
+La primera compilación de un proyecto tarda minutos; las siguientes solo recompilan lo que cambió.
 
-`proot` (GPL-2.0 o posterior) se toma de los paquetes de Termux en el momento de compilar.
+## Probado
+
+- Galaxy Tab S10 Plus y Galaxy S25 Ultra.
+- ESP32-S3 por USB nativo (SuperMini) y por puente CP2102.
+- Solo ESP32-S3: el entorno no incluye las herramientas de otros chips.
+
+## Cómo está hecho
+
+- `app/`: IDF Motor. Ejecuta un Debian con ESP-IDF mediante `proot`.
+- `imagen/`: construcción del entorno y servidor local de compilación (`127.0.0.1:8765`).
+- `pruebas/`: pruebas del servidor; las de compilación real corren en GitHub Actions.
+- `.github/workflows/`: publican el APK, el entorno y la versión de prueba de IDF Studio.
+  Esta última se compila desde la rama indicada de ESP-IDF-Mobile y compila todas sus plantillas.
+
+No compiles ZIP de proyectos en los que no confíes: el código de compilación corre junto al
+token del servidor y a tus demás proyectos.
 
 ## Software de terceros
 
