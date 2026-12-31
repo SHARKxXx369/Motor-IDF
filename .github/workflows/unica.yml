@@ -44,7 +44,7 @@ jobs:
           # Otro applicationId: convive con la app de AI Studio, que usa otra firma.
           sed -i 's/^    debug {$/    debug {\n      applicationIdSuffix = ".unica"/' app/build.gradle.kts
           grep -q 'applicationIdSuffix = ".unica"' app/build.gradle.kts
-          sed -i -E 's#(<string name="app_name">)[^<]*#\1ESP-IDF Mobile Unica#' app/src/main/res/values/strings.xml
+          sed -i -E 's#(<string name="app_name">)[^<]*#\1ESP-IDF Mobile#' app/src/main/res/values/strings.xml
           grep app_name app/src/main/res/values/strings.xml
           # La configuración probada del motor: targetSdk 35, solo ARM64, Android 10 o posterior.
           sed -i 's/targetSdk = 37$/targetSdk = 35/; s/minSdk = 24$/minSdk = 29\n    ndk { abiFilters += "arm64-v8a" }/' app/build.gradle.kts
