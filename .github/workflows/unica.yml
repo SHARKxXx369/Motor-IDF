@@ -8,7 +8,7 @@ on:
     inputs:
       rama: { default: unificada }
 permissions:
-  contents: write
+  contents: read
 env:
   RAMA: ${{ inputs.rama || 'unificada' }}
 jobs:
@@ -38,8 +38,7 @@ jobs:
         run: |
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -dname CN=prueba
           gradle :app:testDebugUnitTest --no-daemon --no-configuration-cache
-      - name: Identidad y firma propias
-        env: { FIRMA_BASE64: '${{ secrets.FIRMA_BASE64 }}' }
+      - name: Identidad propia
         run: |
           # Otro applicationId: convive con la app de AI Studio, que usa otra firma.
           sed -i 's/^    debug {$/    debug {\n      applicationIdSuffix = ".unica"/' app/build.gradle.kts
@@ -49,12 +48,8 @@ jobs:
           # La configuración probada del motor: targetSdk 35, solo ARM64, Android 10 o posterior.
           sed -i 's/targetSdk = 37$/targetSdk = 35/; s/minSdk = 24$/minSdk = 29\n    ndk { abiFilters += "arm64-v8a" }/' app/build.gradle.kts
           grep -q 'targetSdk = 35' app/build.gradle.kts && grep -q 'abiFilters' app/build.gradle.kts
-          echo "$FIRMA_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/firma.p12"
-          rm debug.keystore
-          keytool -importkeystore -srckeystore "$RUNNER_TEMP/firma.p12" -srcstorepass android -srcalias idf \
-            -destkeystore debug.keystore -deststorepass android -destalias androiddebugkey -noprompt
       - run: gradle :app:assembleDebug --no-daemon --no-configuration-cache
-      - name: Comprobar el contenido y publicar
+      - name: Comprobar el contenido
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
@@ -62,5 +57,28 @@ jobs:
                    assets/idf_build_server.py assets/rootfs.properties assets/licencias/AVISOS.txt; do
             unzip -l $apk | grep -q " $f$" || { echo "::error::Falta $f"; exit 1; }
           done; echo "contenido OK"
-          cp $apk esp-idf-mobile.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: sin-firma, path: app/build/outputs/apk/debug/app-debug.apk, retention-days: 3 }
+  firmar:
+    # La llave solo existe en este trabajo, que no descarga ni ejecuta código de ningún repositorio.
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: sin-firma }
+      - name: Firmar y comprobar el certificado
+        env: { FIRMA_BASE64: '${{ secrets.FIRMA_BASE64 }}', GH_TOKEN: '${{ github.token }}' }
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          echo "$FIRMA_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/firma.p12"
+          "$apksigner" sign --ks "$RUNNER_TEMP/firma.p12" --ks-key-alias idf \
+            --ks-pass pass:android --key-pass pass:android --out esp-idf-mobile.apk app-debug.apk
+          rm "$RUNNER_TEMP/firma.p12"
+          huella() { "$apksigner" verify --print-certs "$1" | grep -m1 'SHA-256 digest' | awk '{print $NF}'; }
+          # Con otro certificado Android no dejaría actualizar encima de la app instalada.
+          gh release download fase1 -R "$GITHUB_REPOSITORY" -p esp-idf-mobile.apk -D previo
+          test "$(huella esp-idf-mobile.apk)" = "$(huella previo/esp-idf-mobile.apk)" && echo "certificado OK"
           gh release upload fase1 esp-idf-mobile.apk --clobber -R "$GITHUB_REPOSITORY"
+    permissions:
+      contents: write
