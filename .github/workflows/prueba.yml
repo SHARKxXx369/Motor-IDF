@@ -1,0 +1,37 @@
+name: APK de prueba
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', 'scripts/**', '*.gradle.kts', '.github/workflows/prueba.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: apk-prueba
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TAG: prueba1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Firma de depuración estable entre compilaciones
+        uses: actions/cache@v4
+        with: { path: ~/.android/debug.keystore, key: debug-keystore-v1 }
+      - run: sudo apt-get update && sudo apt-get install -y patchelf
+      - name: proot
+        run: python3 scripts/fetch_proot.py app/src/main/jniLibs/arm64-v8a
+      - name: Entorno (Debian + compilador)
+        run: scripts/build_rootfs.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+      - name: APK
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Publicar
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk idf-prueba.apk
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Prueba mínima" --notes "APK y entorno de la prueba. proot: https://github.com/termux/proot (GPL-2.0). Paquetes: https://github.com/termux/termux-packages. Toolchain: https://github.com/espressif/crosstool-NG."
+          gh release upload "$TAG" idf-prueba.apk rootfs.tar.gz --clobber

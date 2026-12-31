@@ -1,0 +1,8 @@
+.gradle/
+build/
+app/src/main/jniLibs/
+app/src/main/assets/rootfs.properties
+rootfs/
+rootfs.tar.gz
+tc.tar.xz
+*.apk
