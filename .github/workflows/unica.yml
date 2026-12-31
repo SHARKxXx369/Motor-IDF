@@ -1,0 +1,66 @@
+# Editor y motor en una sola app (rama "unificada"), instalable junto a las demás.
+name: App unificada
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/unica.yml']
+  workflow_dispatch:
+    inputs:
+      rama: { default: unificada }
+permissions:
+  contents: write
+env:
+  RAMA: ${{ inputs.rama || 'unificada' }}
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: SHARKxXx369/ESP-IDF-Mobile, ref: '${{ env.RAMA }}', persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: motor, persist-credentials: false }
+      - name: Motor (proot, licencias, servidor y manifiesto del entorno)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          sudo apt-get update && sudo apt-get install -y patchelf
+          python3 motor/scripts/fetch_proot.py app/src/main/jniLibs/arm64-v8a
+          cp motor/imagen/idf_build_server.py app/src/main/assets/
+          gh release download fase1 -R "$GITHUB_REPOSITORY" -p idf-motor.apk -D /tmp/previo
+          unzip -p /tmp/previo/idf-motor.apk assets/rootfs.properties > app/src/main/assets/rootfs.properties
+          grep -q '^sha256=' app/src/main/assets/rootfs.properties
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.3.1' }
+      - name: Pruebas unitarias
+        env: { TEMPLATES_DIR: '${{ github.workspace }}/plantillas' }
+        run: |
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -dname CN=prueba
+          gradle :app:testDebugUnitTest --no-daemon --no-configuration-cache
+      - name: Identidad y firma propias
+        env: { FIRMA_BASE64: '${{ secrets.FIRMA_BASE64 }}' }
+        run: |
+          # Otro applicationId: convive con la app de AI Studio, que usa otra firma.
+          sed -i 's/^    debug {$/    debug {\n      applicationIdSuffix = ".unica"/' app/build.gradle.kts
+          grep -q 'applicationIdSuffix = ".unica"' app/build.gradle.kts
+          sed -i -E 's#(<string name="app_name">)[^<]*#\1ESP-IDF Mobile Unica#' app/src/main/res/values/strings.xml
+          grep app_name app/src/main/res/values/strings.xml
+          # La configuración probada del motor: targetSdk 35, solo ARM64, Android 10 o posterior.
+          sed -i 's/targetSdk = 37$/targetSdk = 35/; s/minSdk = 24$/minSdk = 29\n    ndk { abiFilters += "arm64-v8a" }/' app/build.gradle.kts
+          grep -q 'targetSdk = 35' app/build.gradle.kts && grep -q 'abiFilters' app/build.gradle.kts
+          echo "$FIRMA_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/firma.p12"
+          rm debug.keystore
+          keytool -importkeystore -srckeystore "$RUNNER_TEMP/firma.p12" -srcstorepass android -srcalias idf \
+            -destkeystore debug.keystore -deststorepass android -destalias androiddebugkey -noprompt
+      - run: gradle :app:assembleDebug --no-daemon --no-configuration-cache
+      - name: Comprobar el contenido y publicar
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          for f in lib/arm64-v8a/libproot.so lib/arm64-v8a/libproot-loader.so lib/arm64-v8a/libtalloc.so \
+                   assets/idf_build_server.py assets/rootfs.properties assets/licencias/AVISOS.txt; do
+            unzip -l $apk | grep -q " $f$" || { echo "::error::Falta $f"; exit 1; }
+          done; echo "contenido OK"
+          cp $apk esp-idf-mobile.apk
+          gh release upload fase1 esp-idf-mobile.apk --clobber -R "$GITHUB_REPOSITORY"
