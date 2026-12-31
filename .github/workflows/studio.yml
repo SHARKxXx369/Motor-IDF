@@ -68,6 +68,12 @@ jobs:
           : > servidor.log
           sudo chroot rootfs /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin python3 -u /opt/idf-server/idf_build_server.py > servidor.log 2>&1 &
           python3 pruebas/servidor.py servidor.log proyecto plantillas || { cat servidor.log; exit 1; }
+          # La consola debe salir por UART0 y por USB nativo en la configuración final de ESP-IDF.
+          for p in plantillas/*; do
+            c=rootfs/root/.idf-mobile/projects/$(basename "$p")/sdkconfig
+            sudo grep -qx CONFIG_ESP_CONSOLE_UART_DEFAULT=y "$c"
+            sudo grep -qx CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y "$c"
+          done; echo "consola OK"
       - name: Publicar solo si todo compiló
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
