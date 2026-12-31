@@ -2,7 +2,7 @@ name: Entorno
 on:
   push:
     branches: [main]
-    paths: ['imagen/**', 'scripts/build_rootfs.sh', 'scripts/dedupe.py', '.github/workflows/entorno.yml']
+    paths: ['imagen/**', '!imagen/idf_build_server.py', 'scripts/build_rootfs.sh', 'scripts/dedupe.py', '.github/workflows/entorno.yml']
   workflow_dispatch:
 permissions:
   contents: write
