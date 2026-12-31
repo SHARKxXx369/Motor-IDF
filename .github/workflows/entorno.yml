@@ -1,0 +1,30 @@
+name: Entorno
+on:
+  push:
+    branches: [main]
+    paths: ['imagen/**', 'scripts/build_rootfs.sh', 'scripts/dedupe.py', '.github/workflows/entorno.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  TAG: fase1
+jobs:
+  entorno:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Imagen (Debian + ESP-IDF)
+        run: scripts/build_rootfs.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: entorno
+          compression-level: 0
+          retention-days: 3
+          path: |
+            rootfs.tar.gz
+            app/src/main/assets/rootfs.properties
+  apk:
+    needs: entorno
+    uses: ./.github/workflows/apk.yml
+    with: { entorno_nuevo: true }

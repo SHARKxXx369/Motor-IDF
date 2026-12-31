@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.StatFs
+import android.os.SystemClock
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
@@ -102,10 +103,40 @@ class MainActivity : Activity() {
         return p.waitFor()
     }
 
+    /**
+     * Android oculta varios archivos de /proc a las apps (psutil, que usa ESP-IDF, necesita
+     * /proc/stat). Como hace proot-distro, se monta un sustituto solo si el real no se puede leer.
+     */
+    private fun fakeProc(): List<String> {
+        val dir = File(filesDir, "fakeproc").apply { mkdirs() }
+        val uptime = SystemClock.elapsedRealtime() / 1000
+        val boot = System.currentTimeMillis() / 1000 - uptime
+        val cpus = Runtime.getRuntime().availableProcessors()
+        val stat = buildString {
+            append("cpu  0 0 0 0 0 0 0 0 0 0\n")
+            for (i in 0 until cpus) append("cpu$i 0 0 0 0 0 0 0 0 0 0\n")
+            append("intr 0\nctxt 0\nbtime $boot\nprocesses 1\nprocs_running 1\nprocs_blocked 0\n")
+        }
+        val files = mapOf(
+            "stat" to stat,
+            "uptime" to "$uptime.00 0.00\n",
+            "loadavg" to "0.00 0.00 0.00 1/100 1\n",
+            "vmstat" to "nr_free_pages 0\npswpin 0\npswpout 0\n",
+        )
+        return files.flatMap { (name, content) ->
+            val readable = try { FileInputStream("/proc/$name").use { it.read() }; true } catch (e: Exception) { false }
+            if (readable) emptyList() else {
+                val f = File(dir, name).apply { writeText(content) }
+                listOf("-b", "${f.absolutePath}:/proc/$name")
+            }
+        }
+    }
+
     private fun inRootfs(script: String): Int = exec(
         listOf(
             "$libDir/libproot.so", "--kill-on-exit", "--link2symlink", "-0",
-            "-r", rootfs.absolutePath, "-b", "/dev", "-b", "/proc", "-b", "/sys", "-w", "/root",
+            "-r", rootfs.absolutePath, "-b", "/dev", "-b", "/proc", "-b", "/sys", "-w", "/root"
+        ) + fakeProc() + listOf(
             "/usr/bin/env", "-i", "HOME=/root", "TMPDIR=/tmp", "LANG=C.UTF-8",
             "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
             "/bin/bash", "-c", script
@@ -136,13 +167,13 @@ class MainActivity : Activity() {
         check("Debian arranca (no_seccomp=$noSeccomp)", code)
 
         say("\n--- Paso 4: compilador descargado ---")
-        check("gcc --version", inRootfs("exec bash -c '. /root/esp/esp-idf/export.sh >/dev/null && xtensa-esp32s3-elf-gcc --version'"))
+        check("gcc --version", inRootfs("exec bash -c '. /root/esp/esp-idf/export.sh >/dev/null 2>&1 && xtensa-esp32s3-elf-gcc --version'"))
 
         say("\n--- Paso 5: compilar C para ESP32-S3 ---")
         check(
             "compilación",
             inRootfs(
-                ". /root/esp/esp-idf/export.sh >/dev/null && cd /tmp && printf 'int suma(int a,int b){return a+b;}\\n' > h.c && " +
+                ". /root/esp/esp-idf/export.sh >/dev/null 2>&1 && cd /tmp && printf 'int suma(int a,int b){return a+b;}\\n' > h.c && " +
                     "xtensa-esp32s3-elf-gcc -O2 -c h.c -o h.o && xtensa-esp32s3-elf-size h.o"
             )
         )
@@ -154,7 +185,7 @@ class MainActivity : Activity() {
         say("\n--- Prueba de carga: 4 compilaciones en paralelo ---")
         val start = System.currentTimeMillis()
         val code = inRootfs(
-            ". /root/esp/esp-idf/export.sh >/dev/null && rm -rf /tmp/carga && mkdir -p /tmp/carga && cd /tmp/carga && " +
+            ". /root/esp/esp-idf/export.sh >/dev/null 2>&1 && rm -rf /tmp/carga && mkdir -p /tmp/carga && cd /tmp/carga && " +
                 "for i in \$(seq 1 150); do echo \"int f\$i(int *p,int n){int s=0;for(int k=0;k<n;k++)s+=p[k]*\$i+(k^\$i);return s;}\"; done > f.c && " +
                 "seq 1 400 | xargs -P4 -I{} sh -c 'xtensa-esp32s3-elf-gcc -O2 -c f.c -o o{}.o && { [ \$(({} % 25)) -ne 0 ] || echo compilados {}; }' && " +
                 "echo objetos: \$(ls o*.o | wc -l)"
@@ -179,7 +210,7 @@ class MainActivity : Activity() {
             say("Primero corre la prueba 1."); return
         }
         say("\n--- Proyecto real: hello_world, 4 trabajos. Cámbiate a otra app. ---")
-        val idf = ". /root/esp/esp-idf/export.sh >/dev/null && "
+        val idf = ". /root/esp/esp-idf/export.sh >/dev/null 2>&1 && "
         fun step(name: String, script: String) {
             val start = System.currentTimeMillis()
             val code = inRootfs("exec bash -c '$idf$script'")

@@ -1,38 +1,33 @@
-name: APK de prueba
+name: APK
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'scripts/**', 'imagen/**', '*.gradle.kts', '.github/workflows/prueba.yml']
+    paths: ['app/**', 'scripts/fetch_proot.py', '*.gradle.kts', '.github/workflows/apk.yml']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      entorno_nuevo: { type: boolean, default: false }
 permissions:
   contents: write
-concurrency: apk-prueba
 env:
   TAG: fase1
 jobs:
-  entorno:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - name: Imagen (Debian + ESP-IDF)
-        run: scripts/build_rootfs.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: entorno
-          compression-level: 0
-          retention-days: 3
-          path: |
-            rootfs.tar.gz
-            app/src/main/assets/rootfs.properties
   apk:
-    needs: entorno
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: inputs.entorno_nuevo
         with: { name: entorno }
+      - name: Reutilizar el entorno ya publicado
+        if: ${{ !inputs.entorno_nuevo }}
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download "$TAG" -p idf-prueba.apk -D /tmp/previo
+          mkdir -p app/src/main/assets
+          unzip -p /tmp/previo/idf-prueba.apk assets/rootfs.properties > app/src/main/assets/rootfs.properties
+          grep -q '^sha256=' app/src/main/assets/rootfs.properties
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
@@ -50,4 +45,5 @@ jobs:
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk idf-prueba.apk
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Fase 1: ESP-IDF completo" --notes "APK y entorno. proot: https://github.com/termux/proot (GPL-2.0). Paquetes: https://github.com/termux/termux-packages. ESP-IDF: https://github.com/espressif/esp-idf."
-          gh release upload "$TAG" idf-prueba.apk rootfs.tar.gz --clobber
+          if [ -f rootfs.tar.gz ]; then gh release upload "$TAG" rootfs.tar.gz --clobber; fi
+          gh release upload "$TAG" idf-prueba.apk --clobber
