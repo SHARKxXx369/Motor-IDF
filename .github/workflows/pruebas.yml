@@ -1,0 +1,22 @@
+# Solo pruebas unitarias de una rama de la app. No usa la llave ni publica nada.
+name: Pruebas de una rama
+on:
+  workflow_dispatch:
+    inputs:
+      rama: { required: true }
+permissions:
+  contents: read
+jobs:
+  pruebas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: SHARKxXx369/ESP-IDF-Mobile, ref: '${{ inputs.rama }}', persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.3.1' }
+      - run: |
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -dname CN=prueba
+          gradle :app:testDebugUnitTest --rerun --no-daemon --no-configuration-cache
