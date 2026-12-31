@@ -47,6 +47,10 @@ assert any(f.endswith("flasher_args.json") for f in files), files
 print("compilación OK", st["elapsed_s"], "s", files)
 j2, s2 = build(name="otro_proyecto")
 assert s2["status"] == "success", s2["log"][-4000:]
+import subprocess
+for n, x in (("hello", st), ("otro_proyecto", s2)):
+    print(n, "|", [l for l in x["log"].splitlines() if "ccache" in l.lower()][:3], re.findall(r"\[\d+/(\d+)\]", x["log"])[-1:])
+print(subprocess.run("sudo chroot rootfs /usr/bin/env CCACHE_DIR=/root/.ccache CCACHE_LOGFILE=/dev/null ccache -s -v; sudo grep -h -m3 'ccache' rootfs/root/.idf-mobile/projects/*/build/build.ninja rootfs/root/.idf-mobile/projects/*/build/CMakeFiles/rules.ninja", shell=True, capture_output=True, text=True).stdout)
 print("ccache: primer proyecto", st["elapsed_s"], "s; segundo proyecto distinto", s2["elapsed_s"], "s")
 job, st = build("\nvoid rota(void) { esto_no_existe(); }\n")
 assert st["status"] != "success" and st["errors"] and st["errors"][0]["line"], st
