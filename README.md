@@ -15,6 +15,10 @@ publicada por `unica.yml`). Toca la barra «Build server off» → **Instalar y 
 IDF Motor: ambos usan el puerto 8765. Probada en un Galaxy S25 Ultra con un
 ESP32-S3 por CP2102: instalación, compilación, flasheo y Monitor.
 
+La interfaz se comprueba en 19.5:9, 21:9, 16:9, 16:10, 4:3, 10:9 y pantalla dividida, en vertical y
+horizontal. Si una pantalla deja de ser utilizable, el APK no se publica. Imágenes: rama
+[capturas](https://github.com/SHARKxXx369/idf-entorno/tree/capturas) (`capturas.yml`).
+
 ## Uso (dos apps)
 
 1. Instala los dos APK.
