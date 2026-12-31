@@ -24,14 +24,14 @@ else:
 token = call("/pair", json.dumps({"code": m[1] + m[2]}).encode())["token"]
 
 
-def build(extra=""):
+def build(extra="", name="hello"):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for f in project.rglob("*"):
             if f.is_file():
                 text = f.read_bytes() + (extra.encode() if f.name == "hello_world_main.c" else b"")
                 z.writestr(str(f.relative_to(project)), text)
-    job = call("/build?project=hello&target=esp32s3", buf.getvalue())["job_id"]
+    job = call(f"/build?project={name}&target=esp32s3", buf.getvalue())["job_id"]
     while True:
         st = call(f"/build/{job}?offset=0")
         if st["log_complete"]:
@@ -45,6 +45,9 @@ if st["status"] != "success":
 files = zipfile.ZipFile(io.BytesIO(call(f"/build/{job}/artifacts", raw=True))).namelist()
 assert any(f.endswith("flasher_args.json") for f in files), files
 print("compilación OK", st["elapsed_s"], "s", files)
+j2, s2 = build(name="otro_proyecto")
+assert s2["status"] == "success", s2["log"][-4000:]
+print("ccache: primer proyecto", st["elapsed_s"], "s; segundo proyecto distinto", s2["elapsed_s"], "s")
 job, st = build("\nvoid rota(void) { esto_no_existe(); }\n")
 assert st["status"] != "success" and st["errors"] and st["errors"][0]["line"], st
 print("errores con archivo y línea OK:", st["errors"][0])

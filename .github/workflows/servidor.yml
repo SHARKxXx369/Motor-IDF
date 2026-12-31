@@ -24,5 +24,7 @@ jobs:
           sudo cp -r rootfs/root/esp/esp-idf/examples/get-started/hello_world proyecto
           sudo chmod -R a+rX proyecto
           : > servidor.log
-          sudo chroot rootfs /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin python3 -u /opt/idf-server/idf_build_server.py > servidor.log 2>&1 &
+          sudo chroot rootfs /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin IDF_CCACHE_ENABLE=1 CCACHE_DIR=/root/.ccache CCACHE_BASEDIR=/root/.idf-mobile/projects CCACHE_NOHASHDIR=1 python3 -u /opt/idf-server/idf_build_server.py > servidor.log 2>&1 &
           python3 pruebas/servidor.py servidor.log proyecto || { cat servidor.log; exit 1; }
+      - name: Estadísticas de ccache
+        run: sudo chroot rootfs /usr/bin/env CCACHE_DIR=/root/.ccache ccache -s
