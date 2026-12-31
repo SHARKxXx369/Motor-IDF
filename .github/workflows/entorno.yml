@@ -27,4 +27,5 @@ jobs:
   apk:
     needs: entorno
     uses: ./.github/workflows/apk.yml
+    secrets: inherit
     with: { entorno_nuevo: true }
