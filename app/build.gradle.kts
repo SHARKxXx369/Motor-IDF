@@ -11,8 +11,8 @@ android {
         minSdk = 29
         // >= 29 a propósito: así aplica la restricción W^X que queremos probar.
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.3"
+        versionCode = 8
+        versionName = "1.4"
         ndk { abiFilters += "arm64-v8a" }
     }
     // Firma fija: la llave llega del secret FIRMA_BASE64 y nunca se guarda en el repo.

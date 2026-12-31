@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.1"
+VERSION = "1.2"
 MAX_ZIP = 32 * 1024 * 1024
 MAX_UNPACKED = 128 * 1024 * 1024
 MAX_FILES = 5000
@@ -284,7 +284,8 @@ class Builder:
                 return sorted(found)
         except (OSError, ValueError, KeyError, AttributeError):
             pass
-        return ["esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61", "esp32h2", "esp32p4"]
+        # Sin metadatos no se anuncian chips que quizá no estén instalados.
+        return ["esp32s3"]
 
     def submit(self, job):
         with self.lock:

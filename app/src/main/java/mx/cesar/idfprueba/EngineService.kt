@@ -21,7 +21,7 @@ class EngineService : Service() {
     @Volatile private var stopping = false
     private var worker: Thread? = null
     private val wake by lazy {
-        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "idfmotor:build")
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "idfmotor:build").apply { setReferenceCounted(false) }
     }
     private val home get() = File(Engine.rootfs(this), "root/.idf-mobile")
 
@@ -43,6 +43,7 @@ class EngineService : Service() {
     private fun serve() {
         try {
             Engine.install(this)
+            if (stopping) { Engine.update(State.STOPPED, null); return }
             killStaleServer()
             Engine.updateServer(this)
             Engine.update(State.STARTING, null)
@@ -54,6 +55,8 @@ class EngineService : Service() {
                     "exec python3 -u /opt/idf-server/idf_build_server.py --jobs 4"
             )
             process = p
+            // "Detener" pudo llegar mientras arrancaba proot.
+            if (stopping) p.destroy()
             thread { watch(p) }
             val codeLine = Regex("Codigo para emparejar: (\\d{3} \\d{3})")
             p.inputStream.bufferedReader().forEachLine { line ->
@@ -91,8 +94,9 @@ class EngineService : Service() {
             } catch (e: Exception) {
                 continue
             }
+            // Se renueva en cada consulta: una compilación larga no pierde el wakelock.
+            if (busy) wake.acquire(10 * 60 * 1000L)
             if (busy && Engine.state == State.READY) {
-                wake.acquire(30 * 60 * 1000L)
                 Engine.update(State.BUILDING)
                 notify("Compilando…")
             } else if (!busy && Engine.state == State.BUILDING) {
