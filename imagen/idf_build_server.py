@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "1.0"
+VERSION = "1.1"
 MAX_ZIP = 32 * 1024 * 1024
 MAX_UNPACKED = 128 * 1024 * 1024
 MAX_FILES = 5000
@@ -29,7 +29,10 @@ CONFIG_NAMES = {"CMakeLists.txt", "idf_component.yml", "partitions.csv"}
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 GCC_RE = re.compile(r"^(.+?):(\d+):(?:(\d+):)?\s*(fatal error|error|warning):\s*(.+)$")
 UNDEF_RE = re.compile(r"(undefined reference to .+)$")
-CMAKE_RE = re.compile(r"^CMake Error(?: at (.+?):(\d+))?(?: \(.*\))?:\s*(.*)$")
+CMAKE_RE = re.compile(r"^\s*CMake (Error|Warning|Deprecation Warning)(?: \(dev\))?"
+                      r"(?: at (.+?):(\d+))?(?: \(.*\))?:\s*(.*)$")
+STACK_RE = re.compile(r"^\s+(\S.*?):(\d+) \(.+\)$")
+COMPONENT_CMAKE_RE = re.compile(r"(?:main|components/[^/]+)/CMakeLists\.txt")
 PROGRESS_RE = re.compile(r"^\[(\d+)/(\d+)\]")
 SIZE_RE = re.compile(r"\.bin binary size (0x[0-9a-f]+) bytes\. Smallest app partition is (0x[0-9a-f]+) bytes")
 
@@ -87,7 +90,7 @@ class Job:
         self.truncated = False
         self.problems = []
         self.seen = set()
-        self.cmake_pending = None
+        self.cmake = None
         self.progress = None
         self.size = None
         self.hint = None
@@ -120,13 +123,15 @@ class Job:
                               "severity": severity, "message": message})
 
     def parse(self, line, root):
-        if self.cmake_pending:
-            if not line.strip():
-                return
-            f, n = self.cmake_pending
-            self.cmake_pending = None
-            self.add("error", f, n, None, line.strip(), root)
+        m = CMAKE_RE.match(line)
+        if m:
+            self.start_cmake(m, line, root)
             return
+        if self.cmake:
+            if not line.strip() or line[0].isspace() or line.startswith("Call Stack"):
+                self.extend_cmake(line)
+                return
+            self.end_cmake(root)
         m = PROGRESS_RE.match(line)
         if m:
             self.progress = {"done": int(m[1]), "total": int(m[2])}
@@ -136,16 +141,6 @@ class Job:
             sev = "warning" if m[4] == "warning" else "error"
             self.add(sev, m[1], int(m[2]), int(m[3]) if m[3] else None, m[5], root)
             return
-        m = CMAKE_RE.match(line)
-        if m:
-            f, n = m[1], int(m[2]) if m[2] else None
-            if f and root and not os.path.isabs(f):
-                f = str(root / f)
-            if m[3].strip():
-                self.add("error", f, n, None, m[3].strip(), root)
-            else:
-                self.cmake_pending = (f, n)
-            return
         if "undefined reference to" in line:
             msg = UNDEF_RE.search(line)[1]
             loc = re.search(r"([^\s:()]+\.(?:c|cc|cpp|cxx|S)):(\d+)", line)
@@ -154,6 +149,61 @@ class Job:
         m = SIZE_RE.search(line)
         if m:
             self.size = {"app_bytes": int(m[1], 16), "partition_bytes": int(m[2], 16)}
+
+    # ESP-IDF ejecuta un CMake dentro de otro y muestra toda la salida interna, avisos incluidos,
+    # como texto del error externo. Interesa el error interno, no la primera linea.
+    def start_cmake(self, m, line, root):
+        outer = None
+        if line[0].isspace() and self.cmake:
+            outer = self.cmake["outer"] or self.cmake
+            if self.cmake is not outer:
+                self.add_cmake(self.cmake, root)
+        else:
+            self.end_cmake(root)
+        self.cmake = {"error": m[1] == "Error", "outer": outer, "found": False, "file": m[2],
+                      "line": int(m[3]) if m[3] else None,
+                      "message": [m[4].strip()] if m[4].strip() else [], "closed": False, "stack": []}
+
+    def extend_cmake(self, line):
+        c, text = self.cmake, line.strip()
+        if text.startswith("Call Stack"):
+            c["closed"] = "stack"
+        elif c["closed"] == "stack":
+            m = STACK_RE.match(line)
+            if m:
+                c["stack"].append((m[1], int(m[2])))
+        elif not text:
+            c["closed"] = bool(c["message"])
+        elif not c["closed"]:
+            c["message"].append(text)
+
+    def end_cmake(self, root):
+        c, self.cmake = self.cmake, None
+        if not c:
+            return
+        self.add_cmake(c, root)
+        outer = c["outer"]
+        if outer and outer["error"] and not outer["found"]:  # solo envolvia avisos
+            outer.update(outer=None, stack=c["stack"],
+                         message=["ESP-IDF no pudo configurar el proyecto. Revisa el registro completo."])
+            self.add_cmake(outer, root)
+
+    def add_cmake(self, c, root):
+        if not c["error"]:
+            return
+        if c["outer"]:
+            c["outer"]["found"] = True
+        file, line = c["file"], c["line"]
+        places = [(file, line)] if file else []
+        for f, n in places + c["stack"]:
+            p = os.path.normpath(os.path.join(root, f)) if root else f
+            if root and p.startswith(str(root) + os.sep) and not p.startswith(str(root / "build") + os.sep):
+                file, line = p, n  # el punto del proyecto que lo provoco, no el interior de ESP-IDF
+                break
+        else:
+            if file and root:
+                file = os.path.normpath(os.path.join(root, file))
+        self.add("error", file, line, None, " ".join(c["message"])[:600] or "Error de CMake", root)
 
     def view(self, offset):
         with self.lock:
@@ -329,7 +379,28 @@ class Builder:
             reconf = True
         return reconf, new
 
+    @staticmethod
+    def check_cmake(job):
+        """Detecta el CMakeLists.txt de la raiz y el de un componente intercambiados."""
+        for path, content in job.files.items():
+            if path != "CMakeLists.txt" and not COMPONENT_CMAKE_RE.fullmatch(path):
+                continue
+            is_root = path == "CMakeLists.txt"
+            bad = r"\s*idf_component_register\s*\(" if is_root else r"\s*include\s*\(.*project\.cmake"
+            for n, line in enumerate(content.decode("utf-8", "replace").splitlines(), 1):
+                if re.match(bad, line):
+                    msg = (f"{path} tiene el contenido de un componente; aqui van include(...project.cmake) y project(...)."
+                           if is_root else
+                           f"{path} tiene el contenido del CMakeLists.txt de la raiz; aqui va idf_component_register(...).")
+                    job.add("error", path, n, None, msg, None)
+                    job.hint = "Hay dos archivos CMakeLists.txt: uno en la raiz y otro en main. Revisa que no esten cambiados."
+                    job.write("Error: " + msg)
+                    return False
+        return True
+
     def build(self, job):
+        if not self.check_cmake(job):
+            return False
         root = (self.projects / job.project).resolve()
         root.mkdir(exist_ok=True)
         meta = self.state / f"{job.project}.json"
@@ -372,6 +443,8 @@ class Builder:
         for line in job.proc.stdout:
             job.write(line, root)
         rc = job.proc.wait()
+        with job.lock:
+            job.end_cmake(root)
         text = job.log.lower()
         if rc and not job.cancelled:
             if rc in (-9, 137) or b"signal 9" in text or b"killed" in text:

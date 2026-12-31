@@ -24,13 +24,14 @@ else:
 token = call("/pair", json.dumps({"code": m[1] + m[2]}).encode())["token"]
 
 
-def build(extra=""):
+def build(extra="", replace={}):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for f in project.rglob("*"):
             if f.is_file():
-                text = f.read_bytes() + (extra.encode() if f.name == "hello_world_main.c" else b"")
-                z.writestr(str(f.relative_to(project)), text)
+                rel = str(f.relative_to(project))
+                text = replace[rel].encode() if rel in replace else f.read_bytes() + (extra.encode() if f.name == "hello_world_main.c" else b"")
+                z.writestr(rel, text)
     job = call("/build?project=hello&target=esp32s3", buf.getvalue())["job_id"]
     while True:
         st = call(f"/build/{job}?offset=0")
@@ -48,3 +49,17 @@ print("compilación OK", st["elapsed_s"], "s", files)
 job, st = build("\nvoid rota(void) { esto_no_existe(); }\n")
 assert st["status"] != "success" and st["errors"] and st["errors"][0]["line"], st
 print("errores con archivo y línea OK:", st["errors"][0])
+# CMakeLists.txt de la raíz pegado en main: se detecta sin esperar a CMake.
+root_cmake = (project / "CMakeLists.txt").read_text()
+job, st = build(replace={"main/CMakeLists.txt": root_cmake})
+assert st["errors"][0]["file"] == "main/CMakeLists.txt" and st["hint"], st
+print("CMakeLists cambiados OK:", st["elapsed_s"], "s", st["errors"][0])
+# Mismo fallo interno de ESP-IDF, escrito de forma que solo CMake lo ve.
+job, st = build(replace={"main/CMakeLists.txt": "set(p project)\ninclude($ENV{IDF_PATH}/tools/cmake/${p}.cmake)\n"})
+print(st["log"][-2500:])
+assert st["errors"][0]["file"] == "main/CMakeLists.txt", st["errors"]
+assert "not scriptable" in st["errors"][0]["message"], st["errors"]
+print("error interno de CMake OK:", st["errors"][0])
+job, st = build(replace={"main/CMakeLists.txt": 'idf_component_register(SRCS "hello_world_main.c" REQUIRES no_existe)\n'})
+assert "no_existe" in st["errors"][0]["message"], st["errors"]
+print("componente inexistente OK:", st["errors"][0])

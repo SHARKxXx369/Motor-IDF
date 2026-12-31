@@ -2,7 +2,7 @@ name: Prueba del servidor
 on:
   push:
     branches: [main]
-    paths: ['pruebas/**', '.github/workflows/servidor.yml']
+    paths: ['pruebas/**', 'imagen/idf_build_server.py', '.github/workflows/servidor.yml']
   workflow_dispatch:
 jobs:
   servidor:
@@ -15,8 +15,11 @@ jobs:
         run: |
           gh release download fase1 -p rootfs.tar.gz
           mkdir rootfs && sudo tar -xzf rootfs.tar.gz -C rootfs
+          # Igual que en el APK: se usa el servidor del repo, no el del rootfs publicado.
+          sudo cp imagen/idf_build_server.py rootfs/opt/idf-server/
       - name: Emparejar y compilar
         run: |
+          python3 pruebas/test_errores.py
           sudo mkdir -p rootfs/dev rootfs/proc
           sudo mount --rbind /dev rootfs/dev
           sudo mount -t proc proc rootfs/proc
