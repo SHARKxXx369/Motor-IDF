@@ -24,7 +24,7 @@ else:
 token = call("/pair", json.dumps({"code": m[1] + m[2]}).encode())["token"]
 
 
-def build(extra="", replace={}):
+def build(extra="", replace={}, project=project, name="hello"):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for f in project.rglob("*"):
@@ -32,7 +32,7 @@ def build(extra="", replace={}):
                 rel = str(f.relative_to(project))
                 text = replace[rel].encode() if rel in replace else f.read_bytes() + (extra.encode() if f.name == "hello_world_main.c" else b"")
                 z.writestr(rel, text)
-    job = call("/build?project=hello&target=esp32s3", buf.getvalue())["job_id"]
+    job = call(f"/build?project={name}&target=esp32s3", buf.getvalue())["job_id"]
     while True:
         st = call(f"/build/{job}?offset=0")
         if st["log_complete"]:
@@ -63,3 +63,12 @@ print("error interno de CMake OK:", st["errors"][0])
 job, st = build(replace={"main/CMakeLists.txt": 'idf_component_register(SRCS "hello_world_main.c" REQUIRES no_existe)\n'})
 assert "no_existe" in st["errors"][0]["message"], st["errors"]
 print("componente inexistente OK:", st["errors"][0])
+# Plantillas de IDF Studio, si se pasan: todas deben compilar tal como las crea la app.
+failed = []
+for tpl in sorted(pathlib.Path(sys.argv[3]).iterdir()) if len(sys.argv) > 3 else []:
+    job, st = build(project=tpl, name=tpl.name)
+    print("plantilla", tpl.name, st["status"], st["elapsed_s"], "s", st["progress"], st["size"], st["errors"][:3])
+    if st["status"] != "success":
+        failed.append(tpl.name)
+        print(st["log"][-3000:])
+assert not failed, failed

@@ -1,0 +1,75 @@
+# Compila una versión de prueba de IDF Studio que se instala junto a la de AI Studio, sin reemplazarla.
+name: IDF Studio de prueba
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/studio.yml']
+  workflow_dispatch:
+    inputs:
+      rama: { default: mejoras-7.4 }
+permissions:
+  contents: write
+env:
+  RAMA: ${{ inputs.rama || 'mejoras-7.4' }}
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: SHARKxXx369/ESP-IDF-Mobile, ref: '${{ env.RAMA }}', persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.3.1' }
+      - name: Pruebas unitarias
+        env: { TEMPLATES_DIR: '${{ github.workspace }}/plantillas' }
+        run: |
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -dname CN=prueba
+          gradle :app:testDebugUnitTest --no-daemon --no-configuration-cache
+      - uses: actions/upload-artifact@v4
+        with: { name: plantillas, path: plantillas, retention-days: 3 }
+      - name: Identidad y firma propias
+        env: { FIRMA_BASE64: '${{ secrets.FIRMA_BASE64 }}' }
+        run: |
+          # Otro applicationId: convive con la app de AI Studio, que usa otra firma.
+          sed -i 's/^    debug {$/    debug {\n      applicationIdSuffix = ".prueba"/' app/build.gradle.kts
+          grep -q 'applicationIdSuffix = ".prueba"' app/build.gradle.kts
+          sed -i -E 's#(<string name="app_name">)[^<]*#\1IDF Studio Prueba#' app/src/main/res/values/strings.xml
+          grep app_name app/src/main/res/values/strings.xml
+          echo "$FIRMA_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/firma.p12"
+          rm debug.keystore
+          keytool -importkeystore -srckeystore "$RUNNER_TEMP/firma.p12" -srcstorepass android -srcalias idf \
+            -destkeystore debug.keystore -deststorepass android -destalias androiddebugkey -noprompt
+      - run: gradle :app:assembleDebug --no-daemon --no-configuration-cache
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: app/build/outputs/apk/debug/app-debug.apk, retention-days: 3 }
+  plantillas:
+    needs: apk
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: plantillas, path: plantillas }
+      - uses: actions/download-artifact@v4
+        with: { name: apk }
+      - name: Compilar todas las plantillas con ESP-IDF
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download fase1 -p rootfs.tar.gz
+          mkdir rootfs && sudo tar -xzf rootfs.tar.gz -C rootfs
+          sudo cp imagen/idf_build_server.py rootfs/opt/idf-server/
+          sudo mkdir -p rootfs/dev rootfs/proc
+          sudo mount --rbind /dev rootfs/dev
+          sudo mount -t proc proc rootfs/proc
+          sudo cp -r rootfs/root/esp/esp-idf/examples/get-started/hello_world proyecto
+          sudo chmod -R a+rX proyecto
+          : > servidor.log
+          sudo chroot rootfs /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin python3 -u /opt/idf-server/idf_build_server.py > servidor.log 2>&1 &
+          python3 pruebas/servidor.py servidor.log proyecto plantillas || { cat servidor.log; exit 1; }
+      - name: Publicar solo si todo compiló
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mv app-debug.apk idf-studio-prueba.apk
+          gh release upload fase1 idf-studio-prueba.apk --clobber
