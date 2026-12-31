@@ -6,9 +6,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN git clone --depth 1 -b v6.1.1 --recursive --shallow-submodules \
       https://github.com/espressif/esp-idf.git /root/esp/esp-idf
 WORKDIR /root/esp/esp-idf
-# Solo lo necesario para compilar ESP32-S3 (sin riscv, gdb ni openocd).
-RUN python3 tools/idf_tools.py install xtensa-esp-elf esp-rom-elfs \
- && python3 tools/idf_tools.py install-python-env
+# Solo lo necesario para compilar ESP32-S3: gdb, openocd, riscv y ULP pasan a opcionales en tools.json.
+COPY opcionales.py /tmp/
+RUN python3 /tmp/opcionales.py tools/tools.json \
+ && python3 tools/idf_tools.py install --targets=esp32s3 \
+ && python3 tools/idf_tools.py install-python-env \
+ && find /root/.espressif/tools/xtensa-esp-elf -depth -type d \( -name esp32 -o -name esp32s2 \) -exec rm -rf {} +
 # Poda: sin historial, documentación ni descargas. version.txt sustituye a git describe.
 RUN echo v6.1.1 > version.txt \
  && find . -name .git -prune -exec rm -rf {} + \
