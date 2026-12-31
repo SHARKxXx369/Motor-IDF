@@ -2,7 +2,7 @@ name: APK
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'scripts/fetch_proot.py', 'scripts/fuentes.py', '*.gradle.kts', '.github/workflows/apk.yml']
+    paths: ['app/**', 'imagen/idf_build_server.py', 'scripts/fetch_proot.py', 'scripts/fuentes.py', '*.gradle.kts', '.github/workflows/apk.yml']
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -28,6 +28,8 @@ jobs:
           mkdir -p app/src/main/assets
           unzip -p /tmp/previo/*.apk assets/rootfs.properties > app/src/main/assets/rootfs.properties
           grep -q '^sha256=' app/src/main/assets/rootfs.properties
+      - name: Pruebas del análisis de errores
+        run: python3 pruebas/test_errores.py
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4

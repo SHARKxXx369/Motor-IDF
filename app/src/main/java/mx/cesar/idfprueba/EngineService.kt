@@ -44,6 +44,7 @@ class EngineService : Service() {
         try {
             Engine.install(this)
             killStaleServer()
+            Engine.updateServer(this)
             Engine.update(State.STARTING, null)
             notify("Cargando ESP-IDF…")
             // $$ pasa a ser el PID de python (exec); proot no virtualiza los PID.

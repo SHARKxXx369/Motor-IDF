@@ -47,7 +47,7 @@ class MainActivity : Activity() {
             start(if (running) EngineService.STOP else null)
         }
         button("Abrir IDF Studio") {
-            val intent = packageManager.getLaunchIntentForPackage(STUDIO)
+            val intent = STUDIO.firstNotNullOfOrNull { packageManager.getLaunchIntentForPackage(it) }
             if (intent != null) startActivity(intent)
             else Toast.makeText(this, "IDF Studio no está instalada", Toast.LENGTH_SHORT).show()
         }
@@ -107,5 +107,8 @@ class MainActivity : Activity() {
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
     }
 
-    private companion object { const val STUDIO = "com.aistudio.idfstudio.kxmpqr" }
+    private companion object {
+        // Si está instalada la versión de prueba, se abre esa.
+        val STUDIO = listOf("com.aistudio.idfstudio.kxmpqr.prueba", "com.aistudio.idfstudio.kxmpqr")
+    }
 }

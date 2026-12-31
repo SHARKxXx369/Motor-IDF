@@ -134,6 +134,14 @@ object Engine {
         say("Entorno instalado.")
     }
 
+    /** El servidor viaja en el APK: así una corrección no obliga a descargar el entorno de nuevo. */
+    fun updateServer(c: Context) {
+        val dest = File(rootfs(c), "opt/idf-server/idf_build_server.py")
+        val tmp = File(dest.path + ".nuevo")
+        c.assets.open("idf_build_server.py").use { input -> tmp.outputStream().use { input.copyTo(it) } }
+        if (!tmp.renameTo(dest)) throw IllegalStateException("No se pudo actualizar el servidor")
+    }
+
     private fun download(url: String, dest: File, size: Long) {
         if (dest.length() == size) return
         if (dest.length() > size) dest.delete()
