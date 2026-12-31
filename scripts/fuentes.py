@@ -36,7 +36,7 @@ def main(versiones, assets):
               "renombró a libtalloc.so (ver scripts/fetch_proot.py).",
               "El código fuente exacto y las recetas de compilación se publican como",
               "fuentes-*.tar.gz en la misma página de descarga que este APK:",
-              "https://github.com/SHARKxXx369/idf-entorno/releases", ""]
+              "https://github.com/SHARKxXx369/Motor-IDF/releases", ""]
     with tempfile.TemporaryDirectory() as tmp:
         repo = os.path.join(tmp, "recetas")
         subprocess.run(["git", "clone", "-q", "--filter=blob:none", "--no-checkout", RECETAS, repo], check=True)
