@@ -1,15 +1,22 @@
-# idf-entorno
+# Motor IDF
 
-Compila y flashea proyectos ESP-IDF desde Android, sin laptop y sin Termux. Son dos apps:
+Entorno para compilar y flashear proyectos ESP-IDF desde Android, sin computadora y sin Termux.
+Acompaña a [ESP-IDF Mobile](https://github.com/SHARKxXx369/ESP-IDF-Mobile), el editor y flasheador.
 
-| App | Qué hace | Descarga |
-|---|---|---|
-| IDF Motor | Instala ESP-IDF 6.1.1 (ESP32-S3) y compila en el propio dispositivo | [idf-motor.apk](https://github.com/SHARKxXx369/idf-entorno/releases/download/fase1/idf-motor.apk) |
-| IDF Studio Prueba | Editor, monitor serie y flasheo ([código](https://github.com/SHARKxXx369/ESP-IDF-Mobile)) | [idf-studio-prueba.apk](https://github.com/SHARKxXx369/idf-entorno/releases/download/fase1/idf-studio-prueba.apk) |
+## Contenido
 
-## Una sola app (recomendada)
+- [Descargas](#descargas)
+- [Uso con dos apps](#uso-dos-apps)
+- [Compatibilidad probada](#probado)
+- [Arquitectura](#cómo-está-hecho)
+- [Seguridad](#seguridad)
+- [Software de terceros](#software-de-terceros)
 
-[esp-idf-mobile.apk](https://github.com/SHARKxXx369/idf-entorno/releases/download/fase1/esp-idf-mobile.apk)
+## Descargas
+
+### Una sola app (recomendada)
+
+[esp-idf-mobile.apk](https://github.com/SHARKxXx369/Motor-IDF/releases/download/fase1/esp-idf-mobile.apk)
 trae el editor y el motor juntos, sin código de emparejamiento (rama `unificada` de ESP-IDF-Mobile,
 publicada por `unica.yml`). Toca la barra «Build server off» → **Instalar y encender**. Apaga antes
 IDF Motor: ambos usan el puerto 8765. Probada en un Galaxy S25 Ultra con un
@@ -17,7 +24,14 @@ ESP32-S3 por CP2102: instalación, compilación, flasheo y Monitor.
 
 La interfaz se comprueba en 19.5:9, 21:9, 16:9, 16:10, 4:3, 10:9 y pantalla dividida, en vertical y
 horizontal. Si una pantalla deja de ser utilizable, el APK no se publica. Imágenes: rama
-[capturas](https://github.com/SHARKxXx369/idf-entorno/tree/capturas) (`capturas.yml`).
+[capturas](https://github.com/SHARKxXx369/Motor-IDF/tree/capturas) (`capturas.yml`).
+
+### Dos apps
+
+| App | Qué hace | Descarga |
+|---|---|---|
+| IDF Motor | Instala ESP-IDF 6.1.1 (ESP32-S3) y compila en el propio dispositivo | [idf-motor.apk](https://github.com/SHARKxXx369/Motor-IDF/releases/download/fase1/idf-motor.apk) |
+| IDF Studio Prueba | Editor, monitor serie y flasheo ([código](https://github.com/SHARKxXx369/ESP-IDF-Mobile)) | [idf-studio-prueba.apk](https://github.com/SHARKxXx369/Motor-IDF/releases/download/fase1/idf-studio-prueba.apk) |
 
 ## Uso (dos apps)
 
@@ -41,6 +55,8 @@ La primera compilación de un proyecto tarda minutos; las siguientes solo recomp
 - `pruebas/`: pruebas del servidor; las de compilación real corren en GitHub Actions.
 - `.github/workflows/`: publican el APK, el entorno y la versión de prueba de IDF Studio.
   Esta última se compila desde la rama indicada de ESP-IDF-Mobile y compila todas sus plantillas.
+
+## Seguridad
 
 No compiles ZIP de proyectos en los que no confíes: el código de compilación corre junto al
 token del servidor y a tus demás proyectos.
