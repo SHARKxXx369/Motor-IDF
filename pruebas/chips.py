@@ -26,7 +26,7 @@ assert call("/health")["targets"] == ["esp32s3"]
 props = dict(l.split("=", 1) for l in pathlib.Path("chips.properties").read_text().split())
 expected = {"esp32s3"}
 for pack in ("xtensa", "riscv"):
-    subprocess.run(["sudo", "tar", "-xzf", f"chips-{pack}.tar.gz", "-C", rootfs], check=True)
+    subprocess.run(["sudo", "tar", "-xzf", props[pack + ".url"].rsplit("/", 1)[1], "-C", rootfs], check=True)
     subprocess.run(["sudo", "mkdir", "-p", rootfs / "root/.espressif/chips"], check=True)
     subprocess.run(["sudo", "tee", rootfs / f"root/.espressif/chips/{pack}.txt"], check=True, stdout=subprocess.DEVNULL,
                    input=(props[pack + ".targets"] + "\n" + props[pack + ".sha256"]).encode())

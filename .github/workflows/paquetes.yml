@@ -33,4 +33,4 @@ jobs:
           python3 pruebas/chips.py servidor.log proyecto rootfs || { cat servidor.log; exit 1; }
       - name: Publicar
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release upload fase1 chips-xtensa.tar.gz chips-riscv.tar.gz chips.properties --clobber
+        run: gh release upload fase1 chips-*.tar.gz chips.properties --clobber
