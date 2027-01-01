@@ -29,6 +29,9 @@ jobs:
           gh release download fase1 -R "$GITHUB_REPOSITORY" -p idf-motor.apk -D /tmp/previo
           unzip -p /tmp/previo/idf-motor.apk assets/rootfs.properties > app/src/main/assets/rootfs.properties
           grep -q '^sha256=' app/src/main/assets/rootfs.properties
+          # Chips adicionales: la app solo los ofrece si este archivo viene en el APK.
+          gh release download fase1 -R "$GITHUB_REPOSITORY" -p chips.properties -D app/src/main/assets
+          grep -q '^riscv.sha256=' app/src/main/assets/chips.properties
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
