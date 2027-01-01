@@ -244,6 +244,9 @@ class Builder:
         self.projects, self.state = home / "projects", home / "state"
         self.projects.mkdir(parents=True, exist_ok=True)
         self.state.mkdir(parents=True, exist_ok=True)
+        self.packs = self.read_packs()
+        self.refreshing = threading.Lock()
+        self.register_packs()
         self.env = dict(os.environ) if use_current_env else self.load_env()
         self.env.setdefault("IDF_PATH", str(idf))
         self.env["PYTHONUNBUFFERED"] = "1"
@@ -264,6 +267,56 @@ class Builder:
         if r.returncode:
             sys.exit("Fallo export.sh:\n" + r.stderr.decode("utf-8", "replace")[-3000:])
         return dict(kv.split("=", 1) for kv in r.stdout.decode("utf-8", "replace").split("\0") if "=" in kv)
+
+    @staticmethod
+    def tools_dir():
+        return Path(os.environ.get("IDF_TOOLS_PATH") or Path.home() / ".espressif")
+
+    def read_packs(self):
+        """Paquetes de chips que instala la app: un archivo por paquete; la primera linea son sus chips."""
+        found = set()
+        for f in (self.tools_dir() / "chips").glob("*.txt"):
+            try:
+                found.update(t for t in f.read_text().split("\n")[0].split(",") if TARGET_RE.fullmatch(t))
+            except OSError:
+                pass
+        return frozenset(found)
+
+    def register_packs(self):
+        """export.sh solo carga las herramientas de los chips anotados en idf-env.json."""
+        path = self.tools_dir() / "idf-env.json"
+        if not self.packs:
+            return
+        try:
+            data = json.loads(path.read_text())
+            for e in data["idfInstalled"].values():
+                if os.path.realpath(e.get("path", "")) == os.path.realpath(self.idf):
+                    e["targets"] = sorted(set(e.get("targets", [])) | self.packs)
+            tmp = path.with_suffix(".nuevo")
+            tmp.write_text(json.dumps(data, indent=2))
+            tmp.replace(path)
+        except (OSError, ValueError, KeyError, AttributeError) as e:
+            print(f"No pude registrar los chips nuevos: {e}", flush=True)
+
+    def refresh_packs(self):
+        """Carga los chips recien instalados sin reiniciar el servidor. No bloquea a quien pregunta."""
+        if self.current is not None or self.read_packs() == self.packs or not self.refreshing.acquire(blocking=False):
+            return
+        def work():
+            try:
+                self.packs = self.read_packs()
+                self.register_packs()
+                env = self.load_env()
+                env.setdefault("IDF_PATH", str(self.idf))
+                env["PYTHONUNBUFFERED"] = "1"
+                self.env = env
+                self.targets = self.read_targets()
+                print(f"Chips disponibles: {', '.join(self.targets)}", flush=True)
+            except BaseException as e:
+                print(f"No pude cargar los chips nuevos: {e}", flush=True)
+            finally:
+                self.refreshing.release()
+        threading.Thread(target=work, daemon=True).start()
 
     def read_version(self):
         try:
@@ -622,6 +675,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(401, "Token invalido o ausente")
         b = self.builder
         if route == ("GET", "health", 1):
+            b.refresh_packs()
             cur = b.current
             return 200, {"service": "idf-build-server", "server_version": VERSION, "paired": True,
                          "idf_version": b.idf_version, "targets": b.targets, "busy": cur is not None,

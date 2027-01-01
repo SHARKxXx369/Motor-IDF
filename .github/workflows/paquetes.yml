@@ -1,0 +1,36 @@
+# Paquetes de chips que se instalan encima del entorno ya publicado, sin volver a descargarlo.
+name: Paquetes de chips
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/paquetes.sh', 'pruebas/chips.py', '.github/workflows/paquetes.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  paquetes:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Entorno publicado
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download fase1 -p rootfs.tar.gz
+          mkdir rootfs && sudo tar -xzf rootfs.tar.gz -C rootfs && rm rootfs.tar.gz
+          sudo cp imagen/idf_build_server.py rootfs/opt/idf-server/
+          sudo mkdir -p rootfs/dev rootfs/proc
+          sudo mount --rbind /dev rootfs/dev
+          sudo mount -t proc proc rootfs/proc
+      - name: Armar paquetes
+        run: bash scripts/paquetes.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/fase1"
+      - name: Instalarlos con el servidor encendido y compilar para cada chip
+        run: |
+          sudo cp -r rootfs/root/esp/esp-idf/examples/get-started/hello_world proyecto
+          sudo chmod -R a+rX proyecto
+          : > servidor.log
+          sudo chroot rootfs /usr/bin/env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin python3 -u /opt/idf-server/idf_build_server.py > servidor.log 2>&1 &
+          python3 pruebas/chips.py servidor.log proyecto rootfs || { cat servidor.log; exit 1; }
+      - name: Publicar
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release upload fase1 chips-xtensa.tar.gz chips-riscv.tar.gz chips.properties --clobber
