@@ -31,8 +31,8 @@ sudo rm -rf rootfs/extra
 
 # Sin información de depuración de las propias bibliotecas y del compilador: pesa más de la mitad.
 sudo mkdir -p rootfs/p && sudo mount --bind paquetes rootfs/p
-x=$(cd rootfs && ls -d root/.espressif/tools/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32s3-elf-strip)
-v=$(cd rootfs/p/riscv && ls -d root/.espressif/tools/riscv32-esp-elf/*/riscv32-esp-elf/bin/riscv32-esp-elf-strip)
+x=$(sudo bash -c 'cd rootfs && ls -d root/.espressif/tools/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32s3-elf-strip')
+v=$(sudo bash -c 'cd rootfs/p/riscv && ls -d root/.espressif/tools/riscv32-esp-elf/*/riscv32-esp-elf/bin/riscv32-esp-elf-strip')
 en "find /p/xtensa -type f \\( -name '*.a' -o -name '*.o' \\) -print0 | xargs -0 -r -P4 -n20 /$x -g"
 en "find /p/riscv -type f \\( -name '*.a' -o -name '*.o' \\) -print0 | xargs -0 -r -P4 -n20 /p/riscv/$v -g"
 sudo find paquetes/riscv -type f \( -perm -u+x -o -name '*.so*' \) -print0 | while IFS= read -r -d '' f; do
