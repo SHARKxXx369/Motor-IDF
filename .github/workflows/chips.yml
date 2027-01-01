@@ -1,0 +1,119 @@
+# Compila las plantillas de la app para todos los chips y, donde QEMU lo permite, las graba con el
+# protocolo real de la app en un chip virtual y comprueba que arrancan. No publica nada.
+name: Chips virtuales
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/chips.yml']
+  workflow_dispatch:
+    inputs:
+      rama: { default: unificada }
+permissions:
+  contents: read
+env:
+  RAMA: ${{ inputs.rama || 'unificada' }}
+jobs:
+  plantillas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: SHARKxXx369/ESP-IDF-Mobile, ref: '${{ env.RAMA }}', persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.3.1' }
+      - name: Generar las plantillas de cada chip
+        env: { CHIP_TEMPLATES_DIR: '${{ github.workspace }}/plantillas' }
+        run: |
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -dname CN=prueba
+          gradle :app:testDebugUnitTest --tests '*ProjectPathsTest*' --rerun --no-daemon --no-configuration-cache
+          ls plantillas/*
+      - uses: actions/upload-artifact@v4
+        with: { name: plantillas-chips, path: plantillas, retention-days: 3 }
+  compilar:
+    needs: plantillas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container: espressif/idf:v6.1.1
+    strategy:
+      fail-fast: false
+      matrix: { chip: [esp32, esp32s2, esp32s3, esp32c3, esp32c6, esp32h2] }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: plantillas-chips, path: plantillas }
+      - name: Compilar todas las plantillas
+        run: |
+          . $IDF_PATH/export.sh >/dev/null
+          malas=""
+          for p in plantillas/${{ matrix.chip }}/*; do
+            n=$(basename $p)
+            if (cd $p && idf.py set-target ${{ matrix.chip }} && idf.py build) > $n.log 2>&1; then echo "OK    $n"
+            else echo "::error::${{ matrix.chip }} $n no compila"; grep -nE "error|Error" $n.log | head -15; malas="$malas $n"; fi
+          done
+          test -z "$malas"
+      - name: Guardar binarios de prueba
+        if: always()
+        run: |
+          for n in minimal_gpio freertos_tasks_gpio; do
+            b=plantillas/${{ matrix.chip }}/$n/build; o=bin/$n; mkdir -p $o
+            cp $b/flasher_args.json $o/ && (cd $b && cp --parents $(python3 -c "import json;print(*json.load(open('flasher_args.json'))['flash_files'].values())") $OLDPWD/$o/)
+          done; find bin -type f
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'bin-${{ matrix.chip }}', path: bin, retention-days: 3 }
+  grabar:
+    needs: compilar
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { chip: esp32, qemu: xtensa, descarga: '0x0f' }
+          - { chip: esp32s3, qemu: xtensa, descarga: '0x07' }
+          - { chip: esp32c3, qemu: riscv32, descarga: '0x02' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: SHARKxXx369/ESP-IDF-Mobile, ref: '${{ env.RAMA }}', persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: 'bin-${{ matrix.chip }}', path: bin }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.3.1' }
+      - name: QEMU de Espressif
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          sudo apt-get update && sudo apt-get install -y libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
+          tag=$(gh api repos/espressif/qemu/releases/latest --jq .tag_name); echo "$tag"
+          gh release download "$tag" -R espressif/qemu -p 'qemu-${{ matrix.qemu }}-softmmu-*-x86_64-linux-gnu.tar.xz' -D /tmp/q
+          tar -xJf /tmp/q/*.tar.xz -C /tmp/q
+          echo "QEMU=$(find /tmp/q -name qemu-system-${{ matrix.qemu }} -type f)" >> "$GITHUB_ENV"
+      - name: Preparar pruebas
+        run: |
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -dname CN=prueba
+          gradle :app:compileDebugUnitTestKotlin --no-daemon --no-configuration-cache -q
+      - name: Grabar con el código de la app y arrancar
+        run: |
+          for n in minimal_gpio freertos_tasks_gpio; do
+            echo "=== $n"
+            python3 -c "open('flash.bin','wb').write(b'\xff'*(4<<20))"
+            "$QEMU" -display none -monitor none -machine ${{ matrix.chip }} -drive file=flash.bin,if=mtd,format=raw \
+              -global driver=${{ matrix.chip }}.gpio,property=strap_mode,value=${{ matrix.descarga }} \
+              -serial tcp::5555,server,nowait > qemu.log 2>&1 &
+            pid=$!; sleep 4
+            QEMU_PORT=5555 QEMU_TARGET=${{ matrix.chip }} QEMU_BUILD_DIR="$PWD/bin/$n" \
+              gradle :app:testDebugUnitTest --tests '*QemuFlashTest*' --rerun --info --no-daemon --no-configuration-cache > grabar.log 2>&1 \
+              || { grep -vE "^(Task|Caching|Build cache|file or dir)" grabar.log | grep -nE "\[rom\]|\[qemu\]|Exception|Assertion|FAILED|at com.example" | head -60; cat qemu.log; kill $pid; exit 1; }
+            grep -E "\[qemu\]" grabar.log
+            kill $pid; wait $pid || true
+            timeout 25 "$QEMU" -display none -monitor none -machine ${{ matrix.chip }} -drive file=flash.bin,if=mtd,format=raw \
+              -serial file:arranque.log > qemu.log 2>&1 || true
+            tail -25 arranque.log; cat qemu.log
+            grep -q "calling app_main\|main_task: Calling app_main" arranque.log || { echo "::error::$n no llegó a app_main"; exit 1; }
+            grep -qE "$n: " arranque.log || { echo "::error::$n no imprimió nada"; exit 1; }
+            if grep -qE "Guru Meditation|abort\(\) was called" arranque.log; then echo "::error::$n falló"; exit 1; fi
+          done
