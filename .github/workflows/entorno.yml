@@ -13,10 +13,11 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Imagen (Debian + ESP-IDF)
         run: scripts/build_rootfs.sh "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
-      - uses: actions/upload-artifact@v4
+      - run: python3 -I pruebas/revisar_tar.py rootfs.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: entorno
           compression-level: 0

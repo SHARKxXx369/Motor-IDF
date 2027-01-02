@@ -26,7 +26,10 @@ sudo find paquetes/riscv -type d -name 'rv32*' | while read -r d; do
   esac
 done
 sudo find paquetes/riscv -name 'lto-dump' -o -name '*-gfortran*' | sudo xargs -r rm -f
-sudo find paquetes -type d -path '*/share/*' \( -name doc -o -name man -o -name info -o -name locale \) -prune -exec rm -rf {} +
+# Fuera manuales y traducciones; los textos de licencia se quedan (GPL).
+sudo find paquetes -type f \( -path '*/share/doc/*' -o -path '*/share/man/*' -o -path '*/share/info/*' -o -path '*/share/locale/*' \) \
+  ! -iname 'COPYING*' ! -iname 'LICENSE*' ! -iname '*copyright*' -delete
+sudo find paquetes -depth -type d -path '*/share/*' -empty -delete
 sudo rm -rf rootfs/extra
 
 # Sin información de depuración de las propias bibliotecas y del compilador: pesa más de la mitad.
@@ -48,6 +51,7 @@ for p in xtensa riscv; do
   # El nombre lleva la huella: una app ya instalada siempre encuentra el archivo que espera.
   sha=$(sha256sum tmp.tar.gz | cut -d' ' -f1); f=chips-$p-${sha:0:8}.tar.gz; mv tmp.tar.gz "$f"
   case $p in xtensa) chips=esp32,esp32s2 ;; riscv) chips=esp32c3,esp32c6,esp32h2 ;; esac
+  python3 -I pruebas/revisar_tar.py "$f"
   cat >> chips.properties <<P
 $p.targets=$chips
 $p.url=$RELEASE_URL/$f

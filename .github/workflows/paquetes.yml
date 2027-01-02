@@ -3,7 +3,7 @@ name: Paquetes de chips
 on:
   push:
     branches: [main]
-    paths: ['scripts/paquetes.sh', 'pruebas/chips.py', '.github/workflows/paquetes.yml']
+    paths: ['scripts/paquetes.sh', 'pruebas/chips.py', 'pruebas/revisar_tar.py', '.github/workflows/paquetes.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -12,11 +12,12 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Entorno publicado
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           gh release download fase1 -p rootfs.tar.gz
+          python3 -I pruebas/revisar_tar.py rootfs.tar.gz
           mkdir rootfs && sudo tar -xzf rootfs.tar.gz -C rootfs && rm rootfs.tar.gz
           sudo cp imagen/idf_build_server.py rootfs/opt/idf-server/
           sudo mkdir -p rootfs/dev rootfs/proc

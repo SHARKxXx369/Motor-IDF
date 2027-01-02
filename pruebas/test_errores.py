@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Pruebas rápidas del análisis de errores (sin ESP-IDF): python3 pruebas/test_errores.py"""
-import pathlib, sys, unittest
+import io, pathlib, sys, unittest, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "imagen"))
-from idf_build_server import Builder, Job
+from idf_build_server import ApiError, Builder, Job, read_zip
 
 ROOT = pathlib.Path("/root/.idf-mobile/projects/blink")
 IDF = "/root/esp/esp-idf/tools/cmake"
@@ -100,6 +100,21 @@ Call Stack (most recent call first):
         self.assertFalse(Builder.check_cmake(Job("b", "esp32s3", {"CMakeLists.txt": comp}, False)))
         self.assertTrue(Builder.check_cmake(
             Job("b", "esp32s3", {"CMakeLists.txt": raiz, "main/CMakeLists.txt": comp}, False)))
+
+
+class Zip(unittest.TestCase):
+    def zip(self, *names):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            for n in names:
+                z.writestr(n, "x")
+        return out.getvalue()
+
+    def test_nombres_ambiguos(self):
+        self.assertIn("main/a.c", read_zip(self.zip("CMakeLists.txt", "main/a.c")))
+        for malos in (["a.c", "A.c"], ["main", "main/a.c"], ["../a.c"], ["/a.c"]):
+            with self.assertRaises(ApiError, msg=malos):
+                read_zip(self.zip("CMakeLists.txt", *malos))
 
 
 unittest.main()

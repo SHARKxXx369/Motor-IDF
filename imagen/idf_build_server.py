@@ -4,7 +4,7 @@
 Uso: idf_build_server.py [--port 8765] [--jobs 4] [--idf ~/esp/esp-idf] [--new-token]
 """
 import argparse, collections, hashlib, hmac, io, json, os, queue, re, secrets
-import shutil, signal, subprocess, sys, threading, time, zipfile
+import shutil, signal, subprocess, sys, threading, time, unicodedata, zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -55,7 +55,7 @@ def read_zip(data):
         infos = [i for i in zf.infolist() if not i.is_dir()]
         if len(infos) > MAX_FILES:
             raise ApiError(413, "El ZIP tiene demasiados archivos")
-        files, total = {}, 0
+        files, total, seen = {}, 0, set()
         for info in infos:
             parts = info.filename.replace("\\", "/").split("/")
             if info.filename.startswith(("/", "\\")) or ":" in parts[0] \
@@ -66,7 +66,13 @@ def read_zip(data):
             total += len(content)
             if total > MAX_UNPACKED:
                 raise ApiError(413, "El ZIP descomprimido es demasiado grande")
+            key = tuple(unicodedata.normalize("NFC", p).lower() for p in parts)
+            if key in seen:
+                raise ApiError(400, f"Nombre repetido en el ZIP: {info.filename!r}")
+            seen.add(key)
             files[tuple(parts)] = content
+        if any(key[:i] in seen for key in seen for i in range(1, len(key))):
+            raise ApiError(400, "El ZIP usa el mismo nombre para un archivo y una carpeta")
     except ApiError:
         raise
     except Exception as e:
@@ -349,12 +355,12 @@ class Builder:
             for e in json.loads((base / "idf-env.json").read_text())["idfInstalled"].values():
                 if os.path.realpath(e.get("path", "")) == os.path.realpath(self.idf):
                     found.update(e.get("targets", []))
-            if found and "all" not in found:
-                return sorted(found)
+            if "all" in found:
+                return ["esp32", "esp32c3", "esp32c6", "esp32h2", "esp32s2", "esp32s3"]
+            return sorted(found)
         except (OSError, ValueError, KeyError, AttributeError):
-            pass
-        # Sin metadatos no se anuncian chips que quizá no estén instalados.
-        return ["esp32s3"]
+            # Sin metadatos no se anuncian chips que quiza no esten instalados.
+            return []
 
     def submit(self, job):
         with self.lock:
@@ -702,7 +708,8 @@ class Handler(BaseHTTPRequestHandler):
             if not NAME_RE.fullmatch(name):
                 raise ApiError(400, "Nombre de proyecto invalido")
             if not TARGET_RE.fullmatch(target) or target not in b.targets:
-                raise ApiError(400, f"Chip no instalado: {target}. Disponibles: {', '.join(b.targets)}")
+                found = ", ".join(b.targets) or "ninguno detectado; reinstala el entorno"
+                raise ApiError(400, f"Chip no instalado: {target}. Disponibles: {found}")
             job = Job(name, target, read_zip(self.body(MAX_ZIP)), q.get("clean") == "1")
             b.submit(job)
             return 202, {"job_id": job.id}
