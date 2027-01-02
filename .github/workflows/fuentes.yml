@@ -1,0 +1,25 @@
+# Publica el código fuente (GPL/LGPL) de lo que se distribuye en el entorno y en los paquetes de chips.
+name: Fuentes del entorno
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/fuentes_entorno.sh', '.github/workflows/fuentes.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fuentes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Reunir
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release download fase1 -p rootfs.tar.gz
+          mkdir rootfs && sudo tar -xzf rootfs.tar.gz -C rootfs && rm rootfs.tar.gz
+          sudo bash scripts/fuentes_entorno.sh
+      - name: Publicar
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release upload fase1 fuentes-entorno.tar.* --clobber

@@ -246,6 +246,8 @@ class Builder:
         self.state.mkdir(parents=True, exist_ok=True)
         self.packs = self.read_packs()
         self.refreshing = threading.Lock()
+        # Una compilacion no empieza mientras se recargan las herramientas, ni al reves.
+        self.packs_seen = self.pack_signature()
         self.register_packs()
         self.env = dict(os.environ) if use_current_env else self.load_env()
         self.env.setdefault("IDF_PATH", str(idf))
@@ -282,6 +284,16 @@ class Builder:
                 pass
         return frozenset(found)
 
+    def pack_signature(self):
+        """Cambia tambien cuando se actualiza un paquete con los mismos chips."""
+        sig = []
+        for f in sorted((self.tools_dir() / "chips").glob("*.txt")):
+            try:
+                sig.append((f.name, f.read_text()))
+            except OSError:
+                pass
+        return sig
+
     def register_packs(self):
         """export.sh solo carga las herramientas de los chips anotados en idf-env.json."""
         path = self.tools_dir() / "idf-env.json"
@@ -300,10 +312,14 @@ class Builder:
 
     def refresh_packs(self):
         """Carga los chips recien instalados sin reiniciar el servidor. No bloquea a quien pregunta."""
-        if self.current is not None or self.read_packs() == self.packs or not self.refreshing.acquire(blocking=False):
+        if self.current is not None or self.pack_signature() == self.packs_seen or not self.refreshing.acquire(blocking=False):
+            return
+        if self.current is not None:  # empezo una compilacion entre la pregunta y el cerrojo
+            self.refreshing.release()
             return
         def work():
             try:
+                self.packs_seen = self.pack_signature()
                 self.packs = self.read_packs()
                 self.register_packs()
                 env = self.load_env()
@@ -388,7 +404,8 @@ class Builder:
                 if job.finished:
                     continue
                 job.status, job.started = "running", time.time()
-            self.current = job
+            with self.refreshing:
+                self.current = job
             ok = False
             try:
                 ok = self.build(job)

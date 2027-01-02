@@ -68,6 +68,11 @@ def main(versiones, assets):
         with open(os.path.join(destino, "AVISOS.txt"), "w") as f:
             f.write("\n".join(avisos))
         shutil.copytree(destino, os.path.join(paquete, "licencias"))
+        # Nuestra parte: cómo se extraen y modifican los binarios que van en el APK.
+        aqui = os.path.dirname(os.path.abspath(__file__))
+        os.makedirs(os.path.join(paquete, "scripts"))
+        for s in ("fetch_proot.py", "fuentes.py"):
+            shutil.copy(os.path.join(aqui, s), os.path.join(paquete, "scripts", s))
         salida = f"fuentes-proot-{versiones['proot']}.tar.gz"
         with tarfile.open(salida, "w:gz") as tar:
             tar.add(paquete, arcname="fuentes")

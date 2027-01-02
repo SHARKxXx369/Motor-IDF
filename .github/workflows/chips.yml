@@ -111,8 +111,11 @@ jobs:
             grep -E "\[qemu\]" grabar.log
             kill $pid; wait $pid || true
             timeout 25 "$QEMU" -display none -monitor none -machine ${{ matrix.chip }} -drive file=flash.bin,if=mtd,format=raw \
-              -serial file:arranque.log > qemu.log 2>&1 || true
+              -serial file:arranque.log > qemu.log 2>&1 && fin=0 || fin=$?
             tail -25 arranque.log; cat qemu.log
+            # 124: QEMU seguía corriendo al cumplirse el tiempo. Cualquier otra salida es una caída.
+            test "$fin" = 124 || { echo "::error::QEMU terminó con código $fin"; exit 1; }
+            test "$(grep -c 'rst:0x' arranque.log)" -le 1 || { echo "::error::$n se reinicia"; exit 1; }
             grep -q "calling app_main\|main_task: Calling app_main" arranque.log || { echo "::error::$n no llegó a app_main"; exit 1; }
             grep -qE "$n: " arranque.log || { echo "::error::$n no imprimió nada"; exit 1; }
             if grep -qE "Guru Meditation|abort\(\) was called" arranque.log; then echo "::error::$n falló"; exit 1; fi

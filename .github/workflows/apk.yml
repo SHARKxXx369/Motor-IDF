@@ -8,7 +8,7 @@ on:
     inputs:
       entorno_nuevo: { type: boolean, default: false }
 permissions:
-  contents: write
+  contents: read
 env:
   TAG: fase1
 jobs:
@@ -17,6 +17,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: actions/download-artifact@v4
         if: inputs.entorno_nuevo
         with: { name: entorno }
@@ -34,22 +35,39 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - name: Llave de firma fija
-        env: { FIRMA_BASE64: '${{ secrets.FIRMA_BASE64 }}' }
-        run: |
-          test -n "$FIRMA_BASE64" || { echo "::error::Falta el secret FIRMA_BASE64"; exit 1; }
-          echo "$FIRMA_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/firma.p12"
-          keytool -list -keystore "$RUNNER_TEMP/firma.p12" -storepass android -alias idf
-          echo "FIRMA_ARCHIVO=$RUNNER_TEMP/firma.p12" >> "$GITHUB_ENV"
       - run: sudo apt-get update && sudo apt-get install -y patchelf
       - name: proot
         run: python3 scripts/fetch_proot.py app/src/main/jniLibs/arm64-v8a
       - name: APK
         run: gradle :app:assembleDebug --no-daemon
-      - name: Publicar
-        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: cp app/build/outputs/apk/debug/app-debug.apk sin-firma.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: motor-sin-firma, path: "sin-firma.apk\nfuentes-*.tar.gz", retention-days: 3 }
+  firmar:
+    # La llave solo existe en este trabajo, que no descarga ni ejecuta código de ningún repositorio.
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: motor-sin-firma }
+      - uses: actions/download-artifact@v4
+        if: inputs.entorno_nuevo
+        with: { name: entorno, path: entorno }
+      - name: Firmar, comprobar el certificado y publicar
+        env: { FIRMA_BASE64: '${{ secrets.FIRMA_BASE64 }}', GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk idf-motor.apk
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "Fase 1: ESP-IDF completo" --notes "APK y entorno. proot: https://github.com/termux/proot (GPL-2.0). Paquetes: https://github.com/termux/termux-packages. ESP-IDF: https://github.com/espressif/esp-idf."
-          if [ -f rootfs.tar.gz ]; then gh release upload "$TAG" rootfs.tar.gz --clobber; fi
+          test -n "$FIRMA_BASE64" || { echo "::error::Falta el secret FIRMA_BASE64"; exit 1; }
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          echo "$FIRMA_BASE64" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/firma.p12"
+          "$apksigner" sign --ks "$RUNNER_TEMP/firma.p12" --ks-key-alias idf \
+            --ks-pass pass:android --key-pass pass:android --out idf-motor.apk sin-firma.apk
+          rm "$RUNNER_TEMP/firma.p12"
+          huella() { "$apksigner" verify --print-certs "$1" | grep -m1 'SHA-256 digest' | awk '{print $NF}'; }
+          gh release download "$TAG" -p idf-motor.apk -D previo
+          test "$(huella idf-motor.apk)" = "$(huella previo/idf-motor.apk)" && echo "certificado OK"
+          r=$(find entorno -name rootfs.tar.gz 2>/dev/null | head -1)
+          if [ -n "$r" ]; then gh release upload "$TAG" "$r" --clobber; fi
           gh release upload "$TAG" idf-motor.apk fuentes-*.tar.gz --clobber
