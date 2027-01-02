@@ -58,6 +58,7 @@ jobs:
         run: |
           for n in minimal_gpio freertos_tasks_gpio; do
             b=plantillas/${{ matrix.chip }}/$n/build; o=bin/$n; mkdir -p $o
+            (. $IDF_PATH/export.sh >/dev/null && cd plantillas/${{ matrix.chip }}/$n && idf.py merge-bin -o merged.bin >/dev/null) && cp $b/merged.bin $o/
             cp $b/flasher_args.json $o/ && (cd $b && cp --parents $(python3 -c "import json;print(*json.load(open('flasher_args.json'))['flash_files'].values())") $OLDPWD/$o/)
           done; find bin -type f
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -118,5 +119,35 @@ jobs:
             test "$(grep -c 'rst:0x' arranque.log)" -le 1 || { echo "::error::$n se reinicia"; exit 1; }
             grep -q "calling app_main\|main_task: Calling app_main" arranque.log || { echo "::error::$n no llegó a app_main"; exit 1; }
             grep -qE "$n: " arranque.log || { echo "::error::$n no imprimió nada"; exit 1; }
+            if grep -qE "Guru Meditation|abort\(\) was called" arranque.log; then echo "::error::$n falló"; exit 1; fi
+          done
+  emulador:
+    # S2, C6 y H2: arranque en el esp-emulator de Espressif. Es nuevo: avisa, pero no bloquea.
+    needs: compilar
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix: { chip: [esp32s2, esp32c6, esp32h2] }
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: 'bin-${{ matrix.chip }}', path: bin }
+      - name: esp-emulator
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view v1.7.0 -R espressif/esp-emulator --json assets --jq '.assets[].name'
+          gh release download v1.7.0 -R espressif/esp-emulator -D /tmp/e -p '*x86_64*linux*'
+          cd /tmp/e && for f in *.tar.* *.tgz; do [ -f "$f" ] && tar -xf "$f"; done; for f in *.zip; do [ -f "$f" ] && unzip -q "$f"; done
+          emu=$(find /tmp/e -type f -name 'esp-emu*' ! -name '*.tar*' ! -name '*.zip' ! -name '*.sha*' | head -1)
+          chmod +x "$emu"; "$emu" --help | head -40; echo "EMU=$emu" >> "$GITHUB_ENV"
+      - name: Arrancar
+        run: |
+          for n in minimal_gpio freertos_tasks_gpio; do
+            echo "=== $n"
+            timeout 40 "$EMU" --chip ${{ matrix.chip }} --firmware "bin/$n/merged.bin" > arranque.log 2>&1 && fin=0 || fin=$?
+            tail -30 arranque.log; echo "código $fin"
+            grep -qE "$n: " arranque.log || { echo "::error::$n no imprimió nada en ${{ matrix.chip }}"; exit 1; }
             if grep -qE "Guru Meditation|abort\(\) was called" arranque.log; then echo "::error::$n falló"; exit 1; fi
           done
